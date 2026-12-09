@@ -9,6 +9,7 @@ python3 scripts/init_db.py                # builds data/aro.db with schema + sam
 python3 scripts/init_db.py --no-seed      # schema only
 python3 -m aro run --name "Jan plan" -v   # allocate demand, save a run, print report (-v: decision log)
 python3 -m aro report [--run 3]           # re-print a run (default: latest)
+python3 -m aro dashboard --open           # HTML dashboard for the latest run -> data/dashboard.html
 python3 -m unittest discover -s tests     # tests
 ```
 
@@ -33,3 +34,10 @@ Views: `v_resource_load` (load vs capacity per run), `v_demand_without_routing` 
 3. At each site it checks the open capacity of every resource the part consumes there in that period. It allocates what fits and moves to the next priority site with the remainder.
 4. Whatever is left after all sites goes to the site with `overload_flag = 1`, ignoring capacity, and that allocation has `overload_flag = 1`. The overload site's real capacity is used first, in its priority position.
 5. No routing for the part/period, or no overload site, becomes a `routing_exception`.
+
+## Dashboard
+
+`python3 -m aro dashboard` writes a self-contained HTML file (no server needed):
+- Utilization grid by site → resource × period. Blue shades show 0–100%; red ⚠ cells are over capacity; ◆ marks cells that include overload quantity.
+- Click a cell to see the parts loaded on that resource in that period, with normal and overload quantities in separate columns and a capacity bar.
+- Totals for demand, normal, overload and unrouted quantity, plus the unrouted demand list.

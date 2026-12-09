@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from aro import repository as repo  # noqa: E402
+from aro.dashboard import build_payload, render  # noqa: E402
 from aro.allocator import CapacityLedger, PriorityAllocator  # noqa: E402
 from aro.models import Demand, RoutingOption  # noqa: E402
 from init_db import init_db  # noqa: E402
@@ -148,6 +149,15 @@ class SeedDatabaseTest(unittest.TestCase):
         self.assertEqual(self.q("""SELECT d.demand_ref, e.reason_code FROM routing_exception e
                                    JOIN demand d USING (demand_id) WHERE e.run_id = ?"""),
                          [("SO-10011", "NO_ROUTING")])
+
+    def test_dashboard_payload_splits_normal_and_overload(self):
+        payload = build_payload(self.conn, self.run_id)
+        mty_w1 = [l for l in payload["loads"] if l["resource_id"] == 9 and l["period_id"] == 1]
+        self.assertEqual(sorted((l["qty"], l["overload"]) for l in mty_w1), [(90, 1), (160, 0)])
+        self.assertEqual(payload["totals"]["overload"], 205)
+        html = render(payload)
+        self.assertNotIn("/*__DATA__*/", html)
+        self.assertIn('"demand_ref": "SO-10019"', html)
 
 
 if __name__ == "__main__":

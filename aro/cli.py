@@ -2,15 +2,18 @@
 
     python3 -m aro run [--name NAME] [--verbose] [--db PATH]
     python3 -m aro report [--run RUN_ID] [--db PATH]     (default: latest run)
+    python3 -m aro dashboard [--run RUN_ID] [--out FILE] [--open]
 """
 from __future__ import annotations
 
 import argparse
+import webbrowser
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import repository as repo
+from .dashboard import write_dashboard
 from .allocator import PriorityAllocator
 
 
@@ -104,10 +107,20 @@ def main(argv: list[str] | None = None) -> None:
     p_run.add_argument("-v", "--verbose", action="store_true", help="print the decision log")
     p_rep = sub.add_parser("report", help="print the results of a run")
     p_rep.add_argument("--run", type=int, help="run id (default: latest)")
+    p_dash = sub.add_parser("dashboard", help="write an HTML dashboard for a run")
+    p_dash.add_argument("--run", type=int, help="run id (default: latest)")
+    p_dash.add_argument("--out", type=Path, default=repo.DEFAULT_DB.parent / "dashboard.html")
+    p_dash.add_argument("--open", action="store_true", help="open it in the browser")
     args = ap.parse_args(argv)
 
     if args.cmd == "run":
         run(args.db, args.name, args.verbose)
-    else:
+    elif args.cmd == "report":
         with repo.connect(args.db) as conn:
             report(conn, args.run)
+    else:
+        with repo.connect(args.db) as conn:
+            out = write_dashboard(conn, args.out, args.run).resolve()
+        print(f"Dashboard written to {out}")
+        if args.open:
+            webbrowser.open(out.as_uri())

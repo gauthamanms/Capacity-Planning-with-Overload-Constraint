@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARO routing dashboard</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f9;
+    --surface: #ffffff;
+    --ink: #191919;
+    --ink-2: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11,11,11,0.10);
+    --hover: rgba(11,11,11,0.05);
+    --normal: #257de0;
+    --critical: #dc3c3d;
+    --empty: #f1f1f1;
+    --seq-1: #cce3fd; --seq-ink-1: #191919;
+    --seq-2: #9dc8f7; --seq-ink-2: #191919;
+    --seq-3: #6aabf1; --seq-ink-3: #191919;
+    --seq-4: #2370cd; --seq-ink-4: #ffffff;
+    --seq-5: #0f4a96; --seq-ink-5: #ffffff;
+    --focus: #191919;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.06);
+      --normal: #338ced; --empty: #222222;
+      --seq-1: #0e3d7e; --seq-ink-1: #ffffff;
+      --seq-2: #1757ac; --seq-ink-2: #ffffff;
+      --seq-3: #2370cd; --seq-ink-3: #ffffff;
+      --seq-4: #519ced; --seq-ink-4: #0b0b0b;
+      --seq-5: #9dc8f7; --seq-ink-5: #0b0b0b;
+      --focus: #efefef;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.06);
+      --normal: #338ced; --empty: #222222;
+      --seq-1: #0e3d7e; --seq-ink-1: #ffffff;
+      --seq-2: #1757ac; --seq-ink-2: #ffffff;
+      --seq-3: #2370cd; --seq-ink-3: #ffffff;
+      --seq-4: #519ced; --seq-ink-4: #0b0b0b;
+      --seq-5: #9dc8f7; --seq-ink-5: #0b0b0b;
+      --focus: #efefef;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    min-height: 100vh; background: var(--page); color: var(--ink);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 28px 32px 48px;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .sub { color: var(--ink-2); font-size: 13px; }
+  .theme-toggle { background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+                  border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--ink-2); font-size: 12px; }
+  .kpi .value { font-size: 24px; font-weight: 600; margin-top: 2px; }
+  .kpi .note { color: var(--ink-2); font-size: 12px; }
+  .status-icon { color: var(--critical); }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+
+  /* utilization grid */
+  table { border-collapse: collapse; width: 100%; }
+  .grid th, .grid td { padding: 0; }
+  .grid thead th { color: var(--ink-2); font-weight: 500; font-size: 12px; text-align: center; padding: 0 2px 8px; }
+  .grid thead th:first-child { text-align: left; }
+  .grid .site-row th { text-align: left; padding: 14px 0 6px; font-size: 13px; font-weight: 600; border-top: 1px solid var(--grid); }
+  .grid .site-row:first-child th { border-top: 0; padding-top: 2px; }
+  .grid .site-row .sub { font-weight: 400; margin-left: 6px; }
+  .grid .res-name { padding: 2px 16px 2px 0; white-space: nowrap; width: 1%; text-align: left; font-weight: 400; }
+  .grid .res-name .code { font-weight: 600; }
+  .grid .res-name .sub { font-size: 12px; margin-left: 6px; }
+  .grid td.cell-td { padding: 2px; }
+  .cell {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    width: 100%; height: 38px; border: 0; border-radius: 6px; cursor: pointer;
+    font: inherit; font-variant-numeric: tabular-nums; font-weight: 500; position: relative;
+    outline: 2px solid transparent; outline-offset: 1px;
+  }
+  .cell:hover { filter: brightness(1.08); }
+  .cell:focus-visible { outline-color: var(--focus); }
+  .cell.selected { outline-color: var(--focus); }
+  .cell.empty { background: var(--empty); color: var(--ink-2); font-weight: 400; }
+  .cell.over { background: var(--critical); color: #ffffff; font-weight: 600; }
+  .cell .ol-mark { position: absolute; top: 3px; right: 5px; font-size: 10px; line-height: 1; }
+
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; color: var(--ink-2); font-size: 12px; margin-top: 14px; }
+  .legend .ramp { display: flex; align-items: center; gap: 2px; }
+  .legend .sw { display: inline-block; width: 22px; height: 12px; border-radius: 3px; }
+  .legend .item { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* detail */
+  .detail-empty { color: var(--ink-2); padding: 12px 0; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 4px 0 16px; }
+  .stat .label { color: var(--ink-2); font-size: 12px; }
+  .stat .value { font-size: 18px; font-weight: 600; }
+  .bar-wrap { position: relative; margin: 8px 0 30px; }
+  .bar { display: flex; gap: 2px; height: 18px; position: relative; }
+  .bar .seg { height: 100%; border-radius: 4px; min-width: 2px; }
+  .bar .seg.normal { background: var(--normal); }
+  .bar .seg.overload { background: var(--critical); }
+  .bar .track { position: absolute; inset: 0 auto auto 0; height: 18px; background: var(--grid); border-radius: 4px; z-index: 0; }
+  .bar .seg { position: relative; z-index: 1; }
+  .cap-line { position: absolute; top: -4px; height: 26px; width: 2px; background: var(--ink); z-index: 2; }
+  .cap-label { position: absolute; top: 24px; transform: translateX(-50%); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .bar-legend { display: flex; gap: 16px; color: var(--ink-2); font-size: 12px; margin-bottom: 10px; }
+  .bar-legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+
+  .data th, .data td { padding: 7px 10px; border-bottom: 1px solid var(--grid); text-align: left; }
+  .data th { color: var(--ink-2); font-weight: 500; font-size: 12px; border-bottom-color: var(--axis); }
+  .data td.num, .data th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .data tr.part-row td { font-weight: 600; background: var(--hover); }
+  .data tr.demand-row td:first-child { padding-left: 24px; color: var(--ink-2); }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .badge.over { background: var(--critical); color: #ffffff; }
+  .muted { color: var(--ink-2); }
+
+  .tooltip {
+    position: fixed; pointer-events: none; z-index: 10; display: none;
+    background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12); border-radius: 8px; padding: 10px 12px; font-size: 12px; min-width: 190px;
+  }
+  .tooltip .t-head { color: var(--ink-2); margin-bottom: 6px; }
+  .tooltip .t-row { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+  .tooltip .t-row strong { font-variant-numeric: tabular-nums; }
+  .tooltip .key { display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: middle; }
+
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .viz-root { padding: 16px; } }
+  @media (forced-colors: active) { .cell.over { border: 2px solid CanvasText; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <div class="wrap">
+    <header>
+      <div>
+        <h1 id="title">Routing run</h1>
+        <div class="sub" id="subtitle"></div>
+      </div>
+      <button class="theme-toggle" id="theme-toggle" type="button">Toggle theme</button>
+    </header>
+
+    <section class="kpis" id="kpis"></section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Utilization by site and resource</h2>
+        <span class="sub">Load ÷ capacity per period. Select a cell to see the parts running there.</span>
+      </div>
+      <div style="overflow-x:auto"><table class="grid" id="grid"></table></div>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section class="card" id="detail">
+      <div class="detail-empty">Select a cell above to see the parts running in that resource and period.</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Unrouted demand</h2><span class="sub" id="exc-sub"></span></div>
+      <div id="exceptions"></div>
+    </section>
+  </div>
+  <div class="tooltip" id="tooltip" role="presentation"></div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+// ---------- helpers ----------
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return n;
+};
+const fmt = (v, d = 1) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString(undefined, { maximumFractionDigits: d });
+const pct = v => v == null ? "–" : `${fmt(v * 100, 0)}%`;
+const key = (r, p) => `${r}|${p}`;
+const EPS = 1e-9;
+
+// ---------- index the data ----------
+const periods = DATA.periods;
+const siteById = Object.fromEntries(DATA.sites.map(s => [s.id, s]));
+const periodById = Object.fromEntries(periods.map(p => [p.id, p]));
+const capacity = Object.fromEntries(DATA.capacity.map(c => [key(c.resource_id, c.period_id), c.capacity]));
+const cells = {};   // resource|period -> {normal, overload, rows[]}
+for (const l of DATA.loads) {
+  const k = key(l.resource_id, l.period_id);
+  const c = cells[k] ??= { normal: 0, overload: 0, rows: [] };
+  if (l.overload) c.overload += l.load; else c.normal += l.load;
+  c.rows.push(l);
+}
+function cellStats(rid, pid) {
+  const c = cells[key(rid, pid)] ?? { normal: 0, overload: 0, rows: [] };
+  const cap = capacity[key(rid, pid)] ?? 0;
+  const used = c.normal + c.overload;
+  return { ...c, cap, used, util: cap > 0 ? used / cap : (used > 0 ? Infinity : 0) };
+}
+function seqStep(util) {   // 5-step sequential ramp, 0-100%
+  if (util <= 0.25) return 1;
+  if (util <= 0.50) return 2;
+  if (util <= 0.75) return 3;
+  if (util <= 0.90) return 4;
+  return 5;
+}
+
+// ---------- header + KPIs ----------
+const run = DATA.run;
+document.getElementById("title").textContent = `Routing run ${run.run_id}${run.run_name ? " · " + run.run_name : ""}`;
+document.getElementById("subtitle").textContent =
+  `Finished ${run.finished_at ?? "–"} · ${periods[0].code} to ${periods[periods.length - 1].code}`;
+
+const overCells = [];
+for (const r of DATA.resources) for (const p of periods) {
+  const s = cellStats(r.id, p.id);
+  if (s.used > s.cap + EPS) overCells.push({ r, p, s });
+}
+const T = DATA.totals;
+const kpi = (label, value, note, icon) => el("div", { class: "kpi" },
+  el("div", { class: "label" }, label),
+  el("div", { class: "value" }, icon ? el("span", { class: "status-icon", "aria-hidden": "true" }, "⚠ ") : null, value),
+  el("div", { class: "note" }, note));
+const share = v => T.demand ? `${fmt(v / T.demand * 100)}% of demand` : "";
+document.getElementById("kpis").append(
+  kpi("Total demand", fmt(T.demand, 0), "units across all periods"),
+  kpi("Allocated within capacity", fmt(T.normal, 0), share(T.normal)),
+  kpi("Allocated as overload", fmt(T.overload, 0), share(T.overload), T.overload > 0),
+  kpi("Unrouted", fmt(T.unrouted, 0), share(T.unrouted), T.unrouted > 0),
+  kpi("Overloaded resource-periods", String(overCells.length),
+      `of ${DATA.resources.length * periods.length} resource-periods`, overCells.length > 0),
+);
+
+// ---------- utilization grid ----------
+const tooltip = document.getElementById("tooltip");
+function showTip(evt, r, p, s) {
+  tooltip.replaceChildren(
+    el("div", { class: "t-head" }, `${r.code} · ${p.code}`),
+    el("div", { class: "t-row" }, el("span", {}, "Utilization"), el("strong", {}, s.util === Infinity ? "no capacity" : pct(s.util))),
+    el("div", { class: "t-row" }, el("span", {}, el("span", { class: "key", style: "background:var(--normal)" }), "Normal load"), el("strong", {}, `${fmt(s.normal)} ${r.uom}`)),
+    el("div", { class: "t-row" }, el("span", {}, el("span", { class: "key", style: "background:var(--critical)" }), "Overload load"), el("strong", {}, `${fmt(s.overload)} ${r.uom}`)),
+    el("div", { class: "t-row" }, el("span", {}, "Capacity"), el("strong", {}, `${fmt(s.cap)} ${r.uom}`)),
+  );
+  tooltip.style.display = "block";
+  moveTip(evt);
+}
+function moveTip(evt) {
+  const rect = evt.currentTarget.getBoundingClientRect();
+  const x = evt.clientX ?? rect.right, y = evt.clientY ?? rect.top;
+  const w = tooltip.offsetWidth, h = tooltip.offsetHeight;
+  tooltip.style.left = `${Math.min(x + 14, innerWidth - w - 8)}px`;
+  tooltip.style.top = `${Math.max(8, y - h - 12)}px`;
+}
+const hideTip = () => { tooltip.style.display = "none"; };
+
+const grid = document.getElementById("grid");
+grid.append(el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Resource"),
+  periods.map(p => el("th", { scope: "col" }, p.code)))));
+const tbody = el("tbody");
+let selectedBtn = null;
+for (const site of DATA.sites) {
+  const res = DATA.resources.filter(r => r.site_id === site.id);
+  if (!res.length) continue;
+  tbody.append(el("tr", { class: "site-row" },
+    el("th", { colspan: String(periods.length + 1), scope: "rowgroup" }, site.code, el("span", { class: "sub" }, site.name))));
+  for (const r of res) {
+    const tr = el("tr", {}, el("th", { class: "res-name", scope: "row" },
+      el("span", { class: "code" }, r.code), el("span", { class: "sub" }, `${r.name} · ${r.uom}`)));
+    for (const p of periods) {
+      const s = cellStats(r.id, p.id);
+      const over = s.used > s.cap + EPS;
+      const btn = el("button", { type: "button", class: "cell", "data-r": r.id, "data-p": p.id });
+      if (s.used <= 0) {
+        btn.classList.add("empty"); btn.textContent = "0%";
+      } else if (over) {
+        btn.classList.add("over");
+        btn.append(el("span", { "aria-hidden": "true" }, "⚠"), s.util === Infinity ? "no cap" : pct(s.util));
+      } else {
+        const st = seqStep(s.util);
+        btn.style.background = `var(--seq-${st})`;
+        btn.style.color = `var(--seq-ink-${st})`;
+        btn.textContent = pct(s.util);
+      }
+      if (s.overload > 0 && !over) btn.append(el("span", { class: "ol-mark", "aria-hidden": "true" }, "◆"));
+      btn.setAttribute("aria-label", `${r.code} ${p.code}: ${s.util === Infinity ? "no capacity" : pct(s.util)} utilization` +
+        `${over ? ", over capacity" : ""}${s.overload > 0 ? `, includes ${fmt(s.overload)} ${r.uom} overload` : ""}`);
+      btn.addEventListener("pointerenter", e => showTip(e, r, p, s));
+      btn.addEventListener("pointermove", moveTip);
+      btn.addEventListener("pointerleave", hideTip);
+      btn.addEventListener("focus", e => showTip(e, r, p, s));
+      btn.addEventListener("blur", hideTip);
+      btn.addEventListener("click", () => select(btn, r, p));
+      tr.append(el("td", { class: "cell-td" }, btn));
+    }
+    tbody.append(tr);
+  }
+}
+grid.append(tbody);
+
+const legend = document.getElementById("legend");
+const sw = (bg, extra = "") => el("span", { class: "sw", style: `background:${bg};${extra}` });
+legend.append(
+  el("span", { class: "item" }, sw("var(--empty)", "border:1px solid var(--border)"), "No load"),
+  el("span", { class: "item" }, el("span", { class: "ramp" }, [1, 2, 3, 4, 5].map(i => sw(`var(--seq-${i})`))), "0 → 100% utilization"),
+  el("span", { class: "item" }, el("span", { class: "badge over" }, "⚠"), "Over capacity (>100%)"),
+  el("span", { class: "item" }, el("span", { "aria-hidden": "true" }, "◆"), "Includes overload quantity"),
+);
+
+// ---------- detail panel ----------
+const detail = document.getElementById("detail");
+function select(btn, r, p) {
+  if (selectedBtn) selectedBtn.classList.remove("selected");
+  selectedBtn = btn; btn.classList.add("selected");
+  renderDetail(r, p);
+}
+
+function renderDetail(r, p) {
+  const s = cellStats(r.id, p.id);
+  const site = siteById[r.site_id];
+  const over = s.used > s.cap + EPS;
+  const uom = r.uom.toLowerCase();
+
+  const head = el("div", { class: "card-head" },
+    el("h2", {}, `${r.code} · ${r.name} · ${p.code}`),
+    el("span", { class: "sub" }, `${site.code} ${site.name} · ${p.start_date} to ${p.end_date}`));
+
+  const stat = (label, value, icon) => el("div", { class: "stat" },
+    el("div", { class: "label" }, label),
+    el("div", { class: "value" }, icon ? el("span", { class: "status-icon", "aria-hidden": "true" }, "⚠ ") : null, value));
+  const stats = el("div", { class: "stats" },
+    stat("Utilization", s.util === Infinity ? "no capacity" : pct(s.util), over),
+    stat("Capacity", `${fmt(s.cap)} ${uom}`),
+    stat("Normal load", `${fmt(s.normal)} ${uom}`),
+    stat("Overload load", `${fmt(s.overload)} ${uom}`, s.overload > 0),
+    stat("Open capacity", `${fmt(Math.max(0, s.cap - s.used))} ${uom}`));
+
+  // capacity bar: normal + overload segments against a capacity marker
+  const scale = Math.max(s.used, s.cap) || 1;
+  const bar = el("div", { class: "bar", role: "img",
+    "aria-label": `Normal ${fmt(s.normal)}, overload ${fmt(s.overload)}, capacity ${fmt(s.cap)} ${uom}` },
+    el("div", { class: "track", style: `width:${s.cap / scale * 100}%` }));
+  if (s.normal > 0) bar.append(el("div", { class: "seg normal", style: `width:calc(${s.normal / scale * 100}% - 1px)` }));
+  if (s.overload > 0) bar.append(el("div", { class: "seg overload", style: `width:calc(${s.overload / scale * 100}% - 1px)` }));
+  const capX = s.cap / scale * 100;
+  const barWrap = el("div", { class: "bar-wrap" }, bar,
+    el("div", { class: "cap-line", style: `left:calc(${capX}% - 1px)` }),
+    el("div", { class: "cap-label", style: `left:${Math.min(Math.max(capX, 6), 94)}%` }, `Capacity ${fmt(s.cap)} ${uom}`));
+  const barLegend = el("div", { class: "bar-legend" },
+    el("span", {}, el("span", { class: "sw", style: "background:var(--normal)" }), "Normal (within capacity)"),
+    el("span", {}, el("span", { class: "sw", style: "background:var(--critical)" }), "Overload"),
+    el("span", {}, el("span", { class: "sw", style: "background:var(--grid)" }), "Open capacity"));
+
+  // parts table, grouped by part with one row per demand
+  let table;
+  if (!s.rows.length) {
+    table = el("div", { class: "detail-empty" }, "No parts are loaded on this resource in this period.");
+  } else {
+    const byPart = new Map();
+    for (const row of s.rows) {
+      const part = byPart.get(row.part) ?? { name: row.part_name, normalQty: 0, overQty: 0, load: 0, demands: new Map() };
+      const d = part.demands.get(row.demand_ref) ?? { ...row, normalQty: 0, overQty: 0, load: 0 };
+      if (row.overload) { d.overQty += row.qty; part.overQty += row.qty; }
+      else { d.normalQty += row.qty; part.normalQty += row.qty; }
+      d.load += row.load; part.load += row.load;
+      part.demands.set(row.demand_ref, d); byPart.set(row.part, part);
+    }
+    const overCell = q => q > 0 ? el("span", { class: "badge over" }, el("span", { "aria-hidden": "true" }, "⚠"), fmt(q, 0)) : el("span", { class: "muted" }, "–");
+    const capShare = load => s.cap > 0 ? pct(load / s.cap) : "–";
+    table = el("table", { class: "data" },
+      el("thead", {}, el("tr", {},
+        el("th", {}, "Part / demand"), el("th", {}, "Customer"),
+        el("th", { class: "num" }, "Demand prio"), el("th", { class: "num" }, "Route prio"),
+        el("th", { class: "num" }, "Normal qty"), el("th", { class: "num" }, "Overload qty"),
+        el("th", { class: "num" }, `Load (${uom})`), el("th", { class: "num" }, "% of capacity"))),
+      el("tbody", {}, [...byPart.entries()].map(([partNo, part]) => [
+        el("tr", { class: "part-row" },
+          el("td", {}, `${partNo} `, el("span", { class: "muted", style: "font-weight:400" }, part.name ?? "")),
+          el("td", {}, ""), el("td", {}, ""), el("td", {}, ""),
+          el("td", { class: "num" }, part.normalQty ? fmt(part.normalQty, 0) : "–"),
+          el("td", { class: "num" }, overCell(part.overQty)),
+          el("td", { class: "num" }, fmt(part.load)), el("td", { class: "num" }, capShare(part.load))),
+        [...part.demands.values()].map(d => el("tr", { class: "demand-row" },
+          el("td", {}, d.demand_ref), el("td", {}, d.customer ?? ""),
+          el("td", { class: "num" }, d.demand_priority), el("td", { class: "num" }, d.routing_priority),
+          el("td", { class: "num" }, d.normalQty ? fmt(d.normalQty, 0) : "–"),
+          el("td", { class: "num" }, overCell(d.overQty)),
+          el("td", { class: "num" }, fmt(d.load)), el("td", { class: "num" }, capShare(d.load)))),
+      ])));
+  }
+  detail.replaceChildren(head, stats, barLegend, barWrap, table);
+}
+
+// open the most overloaded cell first (else the busiest one)
+const ranked = DATA.resources.flatMap(r => periods.map(p => ({ r, p, s: cellStats(r.id, p.id) })))
+  .sort((a, b) => b.s.util - a.s.util);
+if (ranked.length && ranked[0].s.used > 0) {
+  const { r, p } = ranked[0];
+  select(grid.querySelector(`.cell[data-r="${r.id}"][data-p="${p.id}"]`), r, p);
+}
+
+// ---------- exceptions ----------
+const exc = DATA.exceptions;
+document.getElementById("exc-sub").textContent = exc.length ? `${exc.length} demand line(s) could not be placed` : "";
+document.getElementById("exceptions").append(exc.length
+  ? el("table", { class: "data" },
+      el("thead", {}, el("tr", {}, ["Demand", "Part", "Period", "Customer"].map(h => el("th", {}, h)),
+        el("th", { class: "num" }, "Unrouted qty"), el("th", {}, "Reason"), el("th", {}, "Details"))),
+      el("tbody", {}, exc.map(e => el("tr", {},
+        el("td", {}, e.demand_ref), el("td", {}, e.part), el("td", {}, e.period), el("td", {}, e.customer ?? ""),
+        el("td", { class: "num" }, fmt(e.qty, 0)), el("td", {}, e.reason), el("td", { class: "muted" }, e.details ?? "")))))
+  : el("div", { class: "detail-empty" }, "All demand was placed."));
+
+// ---------- theme toggle ----------
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+});
+</script>
+</body>
+</html>
