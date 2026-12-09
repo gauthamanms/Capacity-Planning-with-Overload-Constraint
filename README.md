@@ -1,4 +1,4 @@
-# ARO — Capacity planning with an overload constraint
+# Capacity Planning with Overload Constraint
 
 ARO routes demand to manufacturing sites by priority and capacity. Demand that no site can fit in its period goes to a designated **overload** site, where it is flagged. The overload that remains measures the true capacity shortage: where extra capacity (capex) is needed to avoid pushing demand out.
 
