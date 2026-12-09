@@ -61,6 +61,10 @@ Views: `v_resource_load` (load vs capacity per run) and `v_demand_without_routin
 - Click a cell to see the parts loaded on that resource in that period. Normal and overload quantities appear in separate columns, with a bar comparing load to capacity.
 - Totals for demand, normal, overload and unrouted quantity, plus the list of unrouted demand.
 
+![ARO dashboard: utilization grid by site and resource, with Monterrey's line selected in week 1](docs/dashboard.png)
+
+*The dashboard for the sample data. Monterrey's contract line (MTY-L1) in week 1 is selected: order SO-10019 used the line's full 40 hours of normal capacity (160 units), and the remaining 90 units were placed there as overload, for 156% utilization.*
+
 ## Getting started
 
 Requires Python 3.10+ and nothing else (standard library only).
