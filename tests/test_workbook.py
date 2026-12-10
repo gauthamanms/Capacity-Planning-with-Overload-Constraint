@@ -73,8 +73,8 @@ class WorkbookTest(unittest.TestCase):
         before = {t: self.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in INPUT_TABLES}
         res = import_workbook(self.conn, edited_sample(
             time_period={(1, 2): "2026-01-01"},               # end before start
-            consumption={(1, 2): "DAL-L1"},                   # resource at another site
-            routing={(2, 4): 1},                              # 2nd overload site for SKU-100 W01 (row 6 has one)
+            consumption={(1, 3): "DAL-L1"},                   # resource at another site
+            routing={(2, 5): 1},                              # 2nd overload site for SKU-100 W01 (row 6 has one)
             demand={(4, 1): "SKU-999"}))                      # unknown part
         self.assertFalse(res.ok)
         got = {(e.sheet, e.row) for e in res.errors}
@@ -92,7 +92,7 @@ class WorkbookTest(unittest.TestCase):
         # demand rows 3 and 6 (SO-10002, SO-10005) get quantity 0; row 6 also has an unknown part
         res = import_workbook(self.conn, edited_sample(demand={(2, 3): 0, (5, 3): "0", (5, 1): "SKU-999"}))
         self.assertTrue(res.ok, res.errors)
-        self.assertEqual(res.counts["demand"], 17)
+        self.assertEqual(res.counts["demand"], 19)
         refs = {r[0] for r in self.conn.execute("SELECT demand_ref FROM demand")}
         self.assertFalse(refs & {"SO-10002", "SO-10005"})
         self.assertEqual([(w.sheet, w.column) for w in res.warnings], [("demand", "quantity")])
@@ -102,6 +102,30 @@ class WorkbookTest(unittest.TestCase):
         res = import_workbook(self.conn, edited_sample(demand={(2, 3): -5, (3, 3): None}))
         self.assertEqual({(e.row, e.message) for e in res.errors},
                          {(3, "-5 must be greater than 0"), (4, "is required")})
+
+    def test_two_level_route_checks(self):
+        wb = read_xlsx(sample_workbook())
+        routing = [vals for _, vals in wb.sheets["routing"]]
+        r700 = next(i for i, v in enumerate(routing) if v[0] == "SKU-700")   # p1 PEN+SJC, W01
+        consumption = [vals for _, vals in wb.sheets["consumption"]]
+        c_sjc = next(i for i, v in enumerate(consumption) if v[3] == "SJC-FAB")
+        res = import_workbook(self.conn, edited_sample(
+            routing={(r700, 4): "XXX"},                      # unknown component site
+            consumption={(c_sjc, 2): 3}))                    # bom_level must be 1 or 2
+        self.assertEqual({(e.sheet, e.row, e.message) for e in res.errors},
+                         {("consumption", c_sjc + 1, "3 must be 1 (the part) or 2 (its component)")})
+        res = import_workbook(self.conn, edited_sample(routing={(r700, 4): "XXX"}))
+        self.assertEqual({(e.sheet, e.row, e.message) for e in res.errors},
+                         {("routing", r700 + 1, "'XXX' is not on the site sheet")})
+
+    def test_component_leg_without_level2_consumption_warns(self):
+        wb = read_xlsx(sample_workbook())
+        consumption = [vals for _, vals in wb.sheets["consumption"]]
+        c_tpe = next(i for i, v in enumerate(consumption) if v[3] == "TPE-FAB")
+        res = import_workbook(self.conn, edited_sample(consumption={(c_tpe, 2): 1}))   # TPE die as level 1
+        self.assertTrue(res.ok, res.errors)
+        self.assertEqual([(w.sheet, w.column) for w in res.warnings], [("routing", "component_site_code")])
+        self.assertIn("SKU-700 has no bom_level 2 consumption at TPE", res.warnings[0].message)
 
     def test_not_an_xlsx(self):
         res = import_workbook(self.conn, b"a,b,c\n1,2,3\n")
@@ -140,10 +164,10 @@ class WebTest(unittest.TestCase):
         status, body = self.call("/api/import", b"junk")
         self.assertEqual(status, 422)
         status, body = self.call("/api/import", sample)
-        self.assertEqual((status, json.loads(body)["counts"]["demand"]), (200, 19))
+        self.assertEqual((status, json.loads(body)["counts"]["demand"]), (200, 21))
         status, body = self.call("/api/run", json.dumps({"name": "web"}).encode())
         res = json.loads(body)
-        self.assertEqual((res["totals"]["overload"], res["totals"]["unrouted"]), (205, 50))
+        self.assertEqual((res["totals"]["overload"], res["totals"]["unrouted"]), (405, 50))
         status, html = self.call(f"/dashboard?run={res['run_id']}")
         self.assertEqual(status, 200)
         self.assertIn(b"SO-10019", html)

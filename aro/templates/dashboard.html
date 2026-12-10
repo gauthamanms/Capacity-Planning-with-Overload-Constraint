@@ -380,7 +380,8 @@ function renderDetail(r, p) {
     const byPart = new Map();
     for (const row of s.rows) {
       const part = byPart.get(row.part) ?? { name: row.part_name, normalQty: 0, overQty: 0, load: 0, demands: new Map() };
-      const d = part.demands.get(row.demand_ref) ?? { ...row, normalQty: 0, overQty: 0, load: 0 };
+      const d = part.demands.get(row.demand_ref) ?? { ...row, normalQty: 0, overQty: 0, load: 0, routes: new Set() };
+      d.routes.add(row.bom_level === 2 ? `${row.route} (component)` : row.route);
       if (row.overload) { d.overQty += row.qty; part.overQty += row.qty; }
       else { d.normalQty += row.qty; part.normalQty += row.qty; }
       d.load += row.load; part.load += row.load;
@@ -391,7 +392,7 @@ function renderDetail(r, p) {
     table = el("table", { class: "data" },
       el("thead", {}, el("tr", {},
         el("th", {}, "Part / demand"), el("th", {}, "Customer"),
-        el("th", { class: "num" }, "Demand prio"), el("th", { class: "num" }, "Route prio"),
+        el("th", { class: "num" }, "Demand prio"), el("th", {}, "Route"),
         el("th", { class: "num" }, "Normal qty"), el("th", { class: "num" }, "Overload qty"),
         el("th", { class: "num" }, `Load (${uom})`), el("th", { class: "num" }, "% of capacity"))),
       el("tbody", {}, [...byPart.entries()].map(([partNo, part]) => [
@@ -403,7 +404,7 @@ function renderDetail(r, p) {
           el("td", { class: "num" }, fmt(part.load)), el("td", { class: "num" }, capShare(part.load))),
         [...part.demands.values()].map(d => el("tr", { class: "demand-row" },
           el("td", {}, d.demand_ref), el("td", {}, d.customer ?? ""),
-          el("td", { class: "num" }, d.demand_priority), el("td", { class: "num" }, d.routing_priority),
+          el("td", { class: "num" }, d.demand_priority), el("td", {}, [...d.routes].join(", ")),
           el("td", { class: "num" }, d.normalQty ? fmt(d.normalQty, 0) : "–"),
           el("td", { class: "num" }, overCell(d.overQty)),
           el("td", { class: "num" }, fmt(d.load)), el("td", { class: "num" }, capShare(d.load)))),

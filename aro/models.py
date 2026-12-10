@@ -16,13 +16,27 @@ class Demand:
 
 @dataclass(frozen=True)
 class RoutingOption:
-    """One row of the routing table."""
+    """One row of the routing table: a route of one or two sites."""
     part_id: int
-    site_id: int
+    site_id: int           # BOM level 1: makes the part
     site_code: str
     period_id: int
     priority: int          # 1 = load first
     overload_flag: bool
+    component_site_id: int | None = None     # BOM level 2: makes its component
+    component_site_code: str | None = None
+
+    @property
+    def legs(self) -> list[tuple[int, int]]:
+        """(site_id, bom_level) for every site the route loads."""
+        legs = [(self.site_id, 1)]
+        if self.component_site_id is not None:
+            legs.append((self.component_site_id, 2))
+        return legs
+
+    @property
+    def label(self) -> str:
+        return self.site_code + (f"+{self.component_site_code}" if self.component_site_id is not None else "")
 
 
 @dataclass
@@ -34,6 +48,7 @@ class Allocation:
     quantity: float
     routing_priority: int
     overload_flag: bool = False
+    bom_level: int = 1     # 1 = the part's site, 2 = the route's component site
 
 
 @dataclass

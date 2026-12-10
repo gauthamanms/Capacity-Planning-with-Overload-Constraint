@@ -59,7 +59,7 @@ def report(conn: sqlite3.Connection, run_id: int | None = None) -> None:
     print("Allocations")
     _table(conn.execute("""
         SELECT d.demand_ref AS demand, d.priority AS prio, p.part_number AS part, tp.period_code AS period,
-               s.site_code AS site, a.routing_priority AS route_prio,
+               s.site_code AS site, a.bom_level AS level, a.routing_priority AS route_prio,
                a.quantity AS qty, d.quantity AS demand_qty,
                CASE a.overload_flag WHEN 1 THEN 'YES' ELSE '' END AS overload
         FROM routing_allocation a
@@ -68,9 +68,9 @@ def report(conn: sqlite3.Connection, run_id: int | None = None) -> None:
         JOIN site s         ON s.site_id = a.site_id
         JOIN time_period tp ON tp.period_id = a.period_id
         WHERE a.run_id = ?
-        ORDER BY d.priority, d.period_id, d.demand_id, a.overload_flag, a.routing_priority""",
+        ORDER BY d.priority, d.period_id, d.demand_id, a.overload_flag, a.routing_priority, a.bom_level""",
         (run_id,)).fetchall(),
-        ["demand", "prio", "part", "period", "site", "route_prio", "qty", "demand_qty", "overload"])
+        ["demand", "prio", "part", "period", "route_prio", "site", "level", "qty", "demand_qty", "overload"])
 
     print("\nExceptions (unrouted demand)")
     _table(conn.execute("""

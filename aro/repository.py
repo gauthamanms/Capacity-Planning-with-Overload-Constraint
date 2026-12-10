@@ -44,16 +44,21 @@ def load_demands(conn: sqlite3.Connection) -> list[Demand]:
 
 def load_routing(conn: sqlite3.Connection) -> list[RoutingOption]:
     return [RoutingOption(r["part_id"], r["site_id"], r["site_code"], r["period_id"],
-                          r["priority"], bool(r["overload_flag"]))
-            for r in conn.execute("SELECT rt.*, s.site_code FROM routing rt JOIN site s USING (site_id)")]
+                          r["priority"], bool(r["overload_flag"]),
+                          r["component_site_id"], r["component_site_code"])
+            for r in conn.execute("""
+                SELECT rt.*, s.site_code, cs.site_code AS component_site_code
+                FROM routing rt
+                JOIN site s       ON s.site_id = rt.site_id
+                LEFT JOIN site cs ON cs.site_id = rt.component_site_id""")]
 
 
 def load_ledger(conn: sqlite3.Connection) -> CapacityLedger:
     capacity = {(r["resource_id"], r["period_id"]): r["capacity"]
                 for r in conn.execute("SELECT * FROM resource_capacity")}
-    consumption: dict[tuple[int, int], list[tuple[int, float]]] = defaultdict(list)
+    consumption: dict[tuple[int, int, int], list[tuple[int, float]]] = defaultdict(list)
     for r in conn.execute("SELECT * FROM consumption"):
-        consumption[(r["part_id"], r["site_id"])].append((r["resource_id"], r["qty_per_unit"]))
+        consumption[(r["part_id"], r["site_id"], r["bom_level"])].append((r["resource_id"], r["qty_per_unit"]))
     return CapacityLedger(capacity, dict(consumption))
 
 
@@ -70,9 +75,10 @@ def save_run(conn: sqlite3.Connection, result: RoutingResult, *, name: str | Non
             (name, started_at.isoformat(timespec="seconds"), finished)).lastrowid
         conn.executemany(
             """INSERT INTO routing_allocation
-                   (run_id, demand_id, part_id, site_id, period_id, quantity, routing_priority, overload_flag)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            [(run_id, a.demand_id, a.part_id, a.site_id, a.period_id, a.quantity,
+                   (run_id, demand_id, part_id, site_id, bom_level, period_id, quantity,
+                    routing_priority, overload_flag)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            [(run_id, a.demand_id, a.part_id, a.site_id, a.bom_level, a.period_id, a.quantity,
               a.routing_priority, int(a.overload_flag)) for a in result.allocations])
         conn.executemany(
             "INSERT INTO routing_exception (run_id, demand_id, unrouted_qty, reason_code, details) "

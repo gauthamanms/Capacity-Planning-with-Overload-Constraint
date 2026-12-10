@@ -34,11 +34,23 @@ The overload left after that is the real capacity shortage: it can't be fixed by
 ### Allocation logic ([aro/allocator.py](aro/allocator.py))
 
 1. Demand lines are processed most important first (`demand.priority`, then period).
-2. Each line tries the sites routed for its part in its period, in routing `priority` order.
-3. At each site it checks the open capacity, in that period, of every resource the part uses there. It allocates what fits and moves to the next site with the remainder.
-4. Whatever is left after all sites goes to the part's overload site (`overload_flag = 1`), regardless of capacity, and is recorded as overload. The overload site's own capacity is used first, in its priority position.
-5. Supply dates are never shifted: demand is only loaded in its own period.
-6. Demand whose part has no routing, or no overload site, is reported as an exception.
+2. Each line tries the routes for its part in its period, in routing `priority` order. A route is one site, or for a 2-level BOM two sites: the site that makes the part (level 1) and the site that makes its component (level 2).
+3. On each route it checks the open capacity, in that period, of every resource the part uses at **every site of the route**. Only the quantity that all of them can take fits, and it is loaded on every site of the route. The rest moves to the next route.
+4. Whatever is left after all routes goes to the part's overload route (`overload_flag = 1`), regardless of capacity, and is recorded as overload on every site of that route. The overload route's own capacity is used first, in its priority position.
+5. Supply dates are never shifted: demand is only loaded in its own period, at both BOM levels.
+6. Demand whose part has no routing, or no overload route, is reported as an exception.
+
+#### Two-level BOM without dependent demand
+
+The component is not planned as demand of its own. Its capacity use is written in `consumption` with `bom_level = 2`, as resource used **per unit of the finished part** (so the BOM quantity is folded into `qty_per_unit`). The two levels are checked together, in the same period, as one route. A route is only as big as its tighter level, so a component shortage can't be hidden by spare assembly capacity, or the reverse.
+
+Example from the sample data, SKU-700 in 2027-W01, demand 1,200:
+
+| Route | Assembly PEN (1,000 free) | Die fab | Fits | Limited by |
+|---|---|---|---|---|
+| p1 PEN + SJC | 600 | SJC: 600 free | **600** | SJC fab |
+| p2 PEN + TPE (overload route) | 400 left | TPE: 480 free | **400** | PEN assembly |
+| overload on PEN + TPE | | | **200** | |
 
 ### Data model ([db/schema.sql](db/schema.sql), SQLite)
 
@@ -47,10 +59,10 @@ The overload left after that is the real capacity shortage: it can't be fixed by
 | `site`, `part`, `time_period` | Master data |
 | `resource` | Capacity-limited resources at a site (lines, docks…) |
 | `resource_capacity` | Capacity per resource per period |
-| `consumption` | Resource used per unit of a part at a site |
-| `routing` | **The routing logic**: `part_id, site_id, period_id, priority, overload_flag`. A part can't run at a site in a period unless a row exists here. One overload site per part and period. |
+| `consumption` | Resource used per unit of a part at a site, per `bom_level` (1 = the part, 2 = its component, still per unit of the part) |
+| `routing` | **The routing logic**: `part_id, period_id, priority, site_id, component_site_id, overload_flag`. Each row is a route; `component_site_id` is the level-2 site, blank for a single-level part. A part can't run on a route in a period unless a row exists here. One row per priority, one overload route per part and period. |
 | `demand` | `part_id, period_id, quantity, priority`, optional `customer` text |
-| `routing_run`, `routing_allocation`, `routing_exception` | Results of each run; each allocation records whether it is normal or overload |
+| `routing_run`, `routing_allocation`, `routing_exception` | Results of each run: one allocation per site of the route used (`bom_level`), each normal or overload. Count units with `bom_level = 1` |
 
 Views: `v_resource_load` (load vs capacity per run) and `v_demand_without_routing` (demand with no routing).
 
@@ -73,7 +85,7 @@ Views: `v_resource_load` (load vs capacity per run) and `v_demand_without_routin
 2. **Upload** an `.xlsx` workbook with one worksheet per input table: `site`, `part`, `time_period`, `resource`, `resource_capacity`, `consumption`, `routing`, `demand`. Rows refer to each other by code (`site_code`, `part_number`, `period_code`, `resource_code`), not by database id. The workbook's `README` sheet lists every column.
 3. **Run routing** and open the dashboard for the run.
 
-The import checks the whole workbook first: types, required columns, unknown codes, duplicate keys, one overload site per part and period, resources belonging to the site they are consumed at. If there is any problem, nothing is written and each problem is listed with its sheet, row and column. Demand rows with quantity 0 are left out (listed as a warning, not an error). A valid import replaces all input data and clears earlier runs. Ids are given in row order, so the order of the `demand` sheet breaks ties between demand of equal priority and period.
+The import checks the whole workbook first: types, required columns, unknown codes, duplicate keys, one overload route per part and period, resources belonging to the site they are consumed at. If there is any problem, nothing is written and each problem is listed with its sheet, row and column. Demand rows with quantity 0 are left out (listed as a warning, not an error). A valid import replaces all input data and clears earlier runs. Ids are given in row order, so the order of the `demand` sheet breaks ties between demand of equal priority and period.
 
 ## Getting started
 
@@ -88,4 +100,4 @@ python3 -m aro serve --open               # web app: upload an Excel workbook, r
 python3 -m unittest discover -s tests     # run the tests
 ```
 
-The sample data has 5 sites, 6 parts and 4 weekly periods. It is set up so some demand overflows to overload sites and one part has no routing.
+The sample data has 8 sites, 7 parts and 4 weekly periods. It is set up so some demand overflows to overload routes, one part has no routing, and one part (SKU-700) has a 2-level BOM.

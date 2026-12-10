@@ -66,26 +66,36 @@ SHEETS: tuple[SheetSpec, ...] = (
     ), """SELECT r.resource_code, tp.period_code, rc.capacity
           FROM resource_capacity rc JOIN resource r USING (resource_id) JOIN time_period tp USING (period_id)
           ORDER BY rc.resource_id, rc.period_id"""),
-    SheetSpec("consumption", "Resource used per unit of a part at a site. "
-                             "A part-site with no rows is not capacity-constrained.", (
-        Column("part_number", "code", help="part sheet"),
+    SheetSpec("consumption", "Resource used per unit of the demanded part at a site. bom_level 1 is making "
+                             "the part; bom_level 2 is making its component at a route's component site, "
+                             "still per unit of the demanded part. A part-site-level with no rows is not "
+                             "capacity-constrained.", (
+        Column("part_number", "code", help="part sheet: the demanded part, also for bom_level 2"),
         Column("site_code", "code", help="site sheet"),
+        Column("bom_level", "int", required=False, default=1, check="level",
+               help="1 = the part (default), 2 = its component"),
         Column("resource_code", "code", help="resource sheet; must belong to site_code"),
-        Column("qty_per_unit", "num", check="gt0", help="e.g. 0.05 line-hours per unit"),
-    ), """SELECT p.part_number, s.site_code, r.resource_code, c.qty_per_unit
+        Column("qty_per_unit", "num", check="gt0",
+               help="e.g. 0.05 line-hours per unit; for bom_level 2 include the BOM quantity"),
+    ), """SELECT p.part_number, s.site_code, c.bom_level, r.resource_code, c.qty_per_unit
           FROM consumption c JOIN part p USING (part_id) JOIN site s ON s.site_id = c.site_id
           JOIN resource r USING (resource_id)
-          ORDER BY c.part_id, c.site_id, c.resource_id"""),
-    SheetSpec("routing", "Where each part may run in each period, in priority order. "
-                         "A part can't run at a site in a period without a row here.", (
+          ORDER BY c.part_id, c.bom_level, c.site_id, c.resource_id"""),
+    SheetSpec("routing", "Routes each part may run on in each period, in priority order. A route is the "
+                         "site that makes the part and, for a 2-level BOM, the site that makes its "
+                         "component (same period, no lead time). A route fits only what both sites can "
+                         "make, and loads both. A part can't run without a row here.", (
         Column("part_number", "code", help="part sheet"),
-        Column("site_code", "code", help="site sheet"),
         Column("period_code", "code", help="time_period sheet"),
         Column("priority", "int", check="ge1", help="1 = load first; unique per part and period"),
+        Column("site_code", "code", help="site sheet: makes the part (BOM level 1)"),
+        Column("component_site_code", "code", required=False,
+               help="site sheet: makes the component (BOM level 2); blank = single level"),
         Column("overload_flag", "flag", required=False, default=0,
-               help="1 = overload site (takes what no site can fit); at most one per part and period"),
-    ), """SELECT p.part_number, s.site_code, tp.period_code, rt.priority, rt.overload_flag
-          FROM routing rt JOIN part p USING (part_id) JOIN site s USING (site_id) JOIN time_period tp USING (period_id)
+               help="1 = overload route (takes what no route can fit); at most one per part and period"),
+    ), """SELECT p.part_number, tp.period_code, rt.priority, s.site_code, cs.site_code, rt.overload_flag
+          FROM routing rt JOIN part p USING (part_id) JOIN site s ON s.site_id = rt.site_id
+          LEFT JOIN site cs ON cs.site_id = rt.component_site_id JOIN time_period tp USING (period_id)
           ORDER BY rt.part_id, rt.period_id, rt.priority"""),
     SheetSpec("demand", "Demand lines to route. Lower priority number is allocated first.", (
         Column("demand_ref", "code", required=False, help="Order or forecast id; unique if given"),
@@ -122,7 +132,8 @@ def _instructions(title: str) -> Sheet:
     for spec in SHEETS:
         rows.append([spec.name, "", "", "", spec.purpose])
         for c in spec.columns:
-            kind = {"code": "text", "flag": "0 / 1", "int": "whole number", "num": "number",
+            kind = {"code": "text", "flag": "0 / 1", "num": "number",
+                    "int": "1 or 2" if c.check == "level" else "whole number",
                     "date": "date (yyyy-mm-dd)"}.get(c.kind, c.kind)
             rows.append(["", c.name, "yes" if c.required else "no", kind, c.help])
     styles = {(0, 0): STYLE_TITLE, (1, 0): STYLE_WRAP}
@@ -148,7 +159,7 @@ def sample_workbook() -> bytes:
     try:
         conn.executescript(repo.SCHEMA_SQL.read_text())
         conn.executescript(repo.SEED_SQL.read_text())
-        return export_workbook(conn, "ARO sample input data (5 sites, 6 parts, 4 weekly periods, Jan 2027)")
+        return export_workbook(conn, "ARO sample input data (8 sites, 7 parts, 4 weekly periods, Jan 2027)")
     finally:
         conn.close()
 
@@ -242,6 +253,8 @@ def _convert(col: Column, v, wb: Workbook):
         raise _Invalid(f"{v} must be 0 or more")
     if col.check == "ge1" and not num >= 1:
         raise _Invalid(f"{v} must be 1 or more")
+    if col.check == "level" and num not in (1, 2):
+        raise _Invalid(f"{v} must be 1 (the part) or 2 (its component)")
     return num
 
 
@@ -322,7 +335,8 @@ def parse_workbook(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list
     return parsed, errors, warnings
 
 
-def _resolve(parsed: dict[str, list[tuple[int, dict]]], errors: list[Issue]) -> dict[str, list[tuple]]:
+def _resolve(parsed: dict[str, list[tuple[int, dict]]], errors: list[Issue],
+             warnings: list[Issue]) -> dict[str, list[tuple]]:
     """Check keys and references; return database rows (with ids) per table."""
     def err(sheet, row, col, msg):
         errors.append(Issue(sheet, row, col, msg))
@@ -399,20 +413,25 @@ def _resolve(parsed: dict[str, list[tuple[int, dict]]], errors: list[Issue]) -> 
                 f"resource '{r['resource_code']}' is not at site '{r['site_code']}'")
             continue
         if part_id and site_id and rid and unique_key(
-                "consumption", row_no, (part_id, site_id, rid),
-                f"{r['part_number']} at {r['site_code']} on {r['resource_code']}"):
-            out["consumption"].append((part_id, site_id, rid, r["qty_per_unit"]))
+                "consumption", row_no, (part_id, site_id, r["bom_level"], rid),
+                f"{r['part_number']} level {r['bom_level']} at {r['site_code']} on {r['resource_code']}"):
+            out["consumption"].append((part_id, site_id, r["bom_level"], rid, r["qty_per_unit"]))
+    consumed = {(c[0], c[1], c[2]) for c in out["consumption"]}
 
     prio_seen: dict[tuple, int] = {}
     overload_seen: dict[tuple, int] = {}
+    unconstrained_legs: dict[tuple, list[int]] = {}
     for row_no, r in parsed.get("routing", []):
         part_id = ref(parts, "part", "routing", row_no, "part_number", r["part_number"])
         site_id = ref(sites, "site", "routing", row_no, "site_code", r["site_code"])
         pid = ref(periods, "time_period", "routing", row_no, "period_code", r["period_code"])
-        if not (part_id and site_id and pid):
+        comp = r["component_site_code"]
+        comp_id = ref(sites, "site", "routing", row_no, "component_site_code", comp) if comp else None
+        if not (part_id and site_id and pid) or (comp and not comp_id):
             continue
-        if not unique_key("routing", row_no, (part_id, site_id, pid),
-                          f"{r['part_number']} at {r['site_code']} in {r['period_code']}"):
+        route = r["site_code"] + (f"+{comp}" if comp else "")
+        if not unique_key("routing", row_no, (part_id, pid, site_id, comp_id),
+                          f"{r['part_number']} on route {route} in {r['period_code']}"):
             continue
         pp = (part_id, pid)
         if (pp, r["priority"]) in prio_seen:
@@ -424,11 +443,19 @@ def _resolve(parsed: dict[str, list[tuple[int, dict]]], errors: list[Issue]) -> 
         if r["overload_flag"]:
             if pp in overload_seen:
                 err("routing", row_no, "overload_flag",
-                    f"{r['part_number']} in {r['period_code']} already has an overload site "
+                    f"{r['part_number']} in {r['period_code']} already has an overload route "
                     f"(row {overload_seen[pp]}); only one is allowed")
                 continue
             overload_seen[pp] = row_no
-        out["routing"].append((part_id, site_id, pid, r["priority"], r["overload_flag"]))
+        out["routing"].append((part_id, pid, r["priority"], site_id, comp_id, r["overload_flag"]))
+        if comp_id and (part_id, comp_id, 2) not in consumed:
+            unconstrained_legs.setdefault((r["part_number"], comp), []).append(row_no)
+
+    for (part_no, comp), row_nos in unconstrained_legs.items():
+        warnings.append(Issue("routing", row_nos[0], "component_site_code",
+                              f"{part_no} has no bom_level 2 consumption at {comp}, so the component "
+                              f"leg does not limit the route (rows {', '.join(map(str, row_nos[:10]))}"
+                              f"{' …' if len(row_nos) > 10 else ''})"))
 
     refs: dict[str, int] = {}
     for row_no, r in parsed.get("demand", []):
@@ -452,8 +479,10 @@ _INSERT = {
     "time_period": "INSERT INTO time_period (period_id, period_code, start_date, end_date) VALUES (?,?,?,?)",
     "resource": "INSERT INTO resource (resource_id, site_id, resource_code, name, capacity_uom) VALUES (?,?,?,?,?)",
     "resource_capacity": "INSERT INTO resource_capacity (resource_id, period_id, capacity) VALUES (?,?,?)",
-    "consumption": "INSERT INTO consumption (part_id, site_id, resource_id, qty_per_unit) VALUES (?,?,?,?)",
-    "routing": "INSERT INTO routing (part_id, site_id, period_id, priority, overload_flag) VALUES (?,?,?,?,?)",
+    "consumption": "INSERT INTO consumption (part_id, site_id, bom_level, resource_id, qty_per_unit) "
+                   "VALUES (?,?,?,?,?)",
+    "routing": "INSERT INTO routing (part_id, period_id, priority, site_id, component_site_id, overload_flag) "
+               "VALUES (?,?,?,?,?,?)",
     "demand": "INSERT INTO demand (demand_id, demand_ref, part_id, period_id, quantity, priority, customer) "
               "VALUES (?,?,?,?,?,?,?)",
 }
@@ -464,7 +493,7 @@ def import_workbook(conn: sqlite3.Connection, data: bytes) -> ImportResult:
     parsed, errors, warnings = parse_workbook(data)
     if errors:
         return ImportResult(False, errors=errors, warnings=warnings)
-    rows = _resolve(parsed, errors)
+    rows = _resolve(parsed, errors, warnings)
     if errors:
         return ImportResult(False, errors=errors, warnings=warnings)
     try:
