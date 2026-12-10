@@ -65,15 +65,26 @@ Views: `v_resource_load` (load vs capacity per run) and `v_demand_without_routin
 
 *The dashboard for the sample data. Monterrey's contract line (MTY-L1) in week 1 is selected: order SO-10019 used the line's full 40 hours of normal capacity (160 units), and the remaining 90 units were placed there as overload, for 156% utilization.*
 
+### Web app: load data from Excel
+
+`python3 -m aro serve --open` starts a local web app at http://localhost:8000:
+
+1. **Download** the sample workbook (the sample data below, from `db/seed.sql`) or the data currently in the database.
+2. **Upload** an `.xlsx` workbook with one worksheet per input table: `site`, `part`, `time_period`, `resource`, `resource_capacity`, `consumption`, `routing`, `demand`. Rows refer to each other by code (`site_code`, `part_number`, `period_code`, `resource_code`), not by database id. The workbook's `README` sheet lists every column.
+3. **Run routing** and open the dashboard for the run.
+
+The import checks the whole workbook first: types, required columns, unknown codes, duplicate keys, one overload site per part and period, resources belonging to the site they are consumed at. If there is any problem, nothing is written and each problem is listed with its sheet, row and column. A valid import replaces all input data and clears earlier runs. Ids are given in row order, so the order of the `demand` sheet breaks ties between demand of equal priority and period.
+
 ## Getting started
 
-Requires Python 3.10+ and nothing else (standard library only).
+Requires Python 3.10+ and nothing else (standard library only, including the .xlsx reader and writer).
 
 ```bash
 python3 scripts/init_db.py                # build data/aro.db with the schema and sample data
 python3 -m aro run --name "Jan plan" -v   # allocate demand, save a run, print the report (-v: decision log)
 python3 -m aro report [--run 3]           # re-print a run (default: latest)
 python3 -m aro dashboard --open           # HTML dashboard for the latest run -> data/dashboard.html
+python3 -m aro serve --open               # web app: upload an Excel workbook, run routing, view the dashboard
 python3 -m unittest discover -s tests     # run the tests
 ```
 

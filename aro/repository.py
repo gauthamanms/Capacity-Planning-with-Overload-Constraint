@@ -6,10 +6,13 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .allocator import CapacityLedger
+from .allocator import CapacityLedger, PriorityAllocator
 from .models import Demand, RoutingOption, RoutingResult
 
-DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "aro.db"
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DB = ROOT / "data" / "aro.db"
+SCHEMA_SQL = ROOT / "db" / "schema.sql"
+SEED_SQL = ROOT / "db" / "seed.sql"
 
 
 def connect(db_path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
@@ -20,6 +23,17 @@ def connect(db_path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def connect_or_create(db_path: Path | str = DEFAULT_DB) -> sqlite3.Connection:
+    """Open the database, creating it with an empty schema if it does not exist."""
+    db_path = Path(db_path)
+    if not db_path.exists():
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(db_path) as conn:
+            conn.executescript(SCHEMA_SQL.read_text())
+        conn.close()
+    return connect(db_path)
 
 
 def load_demands(conn: sqlite3.Connection) -> list[Demand]:
@@ -65,3 +79,11 @@ def save_run(conn: sqlite3.Connection, result: RoutingResult, *, name: str | Non
             "VALUES (?,?,?,?,?)",
             [(run_id, e.demand_id, e.unrouted_qty, e.reason_code, e.details) for e in result.exceptions])
     return run_id
+
+
+def run_routing(conn: sqlite3.Connection, name: str | None) -> tuple[int, RoutingResult]:
+    """Allocate all demand with the current inputs and save it as a new run."""
+    started = datetime.now(timezone.utc)
+    allocator = PriorityAllocator(load_ledger(conn), load_period_codes(conn))
+    result = allocator.run(load_demands(conn), load_routing(conn))
+    return save_run(conn, result, name=name, started_at=started), result

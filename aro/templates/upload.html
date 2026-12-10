@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARO · Load input data</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --border: rgba(11,11,11,0.10); --hover: rgba(11,11,11,0.05);
+    --accent: #2370cd; --accent-ink: #ffffff; --accent-soft: #e8f1fc;
+    --critical: #dc3c3d; --critical-soft: #fdecec; --ok: #1f8a4c; --ok-soft: #e7f5ec;
+    --warn: #a86200; --warn-soft: #fff4e0; --focus: #191919;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --border: rgba(255,255,255,0.10); --hover: rgba(255,255,255,0.06);
+      --accent: #519ced; --accent-ink: #0b0b0b; --accent-soft: #10243d;
+      --critical: #f06a6b; --critical-soft: #3a1515; --ok: #4cc27f; --ok-soft: #12291b;
+      --warn: #f0a640; --warn-soft: #33240c; --focus: #efefef;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 32px 48px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; }
+  h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .sub { color: var(--ink-2); font-size: 13px; }
+  a { color: var(--accent); }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  .card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+  .step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+          background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; flex: none; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+  .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; padding: 8px 14px;
+         font: inherit; font-weight: 500; cursor: pointer; text-decoration: none;
+         border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  .btn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: default; filter: none; }
+  .btn:focus-visible, input:focus-visible, .drop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  input[type=text] { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+                     background: var(--surface); color: var(--ink); min-width: 260px; }
+
+  .status { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+  .tile { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+  .tile .label { color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .value { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .latest { margin-top: 10px; }
+
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+  .spec { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-top: 10px; }
+  .spec .sheet { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .spec .sheet h3 { font: 600 13px ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0 0 2px; }
+  .spec .sheet p { margin: 0 0 6px; color: var(--ink-2); font-size: 12px; }
+  .spec code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .spec li { font-size: 12px; margin: 1px 0; }
+  .spec ul { margin: 0; padding-left: 16px; }
+  .req { color: var(--critical); }
+
+  .drop { display: block; border: 2px dashed var(--grid); border-radius: 12px; padding: 26px; text-align: center; cursor: pointer;
+          transition: background .15s, border-color .15s; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop .file { font-weight: 600; }
+
+  .msg { border-radius: 10px; padding: 10px 12px; margin-top: 14px; }
+  .msg.ok { background: var(--ok-soft); color: var(--ok); }
+  .msg.err { background: var(--critical-soft); color: var(--critical); }
+  .msg.warn { background: var(--warn-soft); color: var(--warn); }
+  .msg b { font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 13px; }
+  th { text-align: left; color: var(--ink-2); font-weight: 500; font-size: 12px; padding: 4px 10px 6px 0;
+       border-bottom: 1px solid var(--grid); }
+  td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .kpis .tile .value.over { color: var(--critical); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>ARO · Load input data</h1>
+      <div class="sub">Upload an Excel workbook with one worksheet per input table, then run routing.</div>
+    </div>
+    <a class="btn" href="/dashboard" target="_blank" id="dash-link-top">Open latest dashboard ↗</a>
+  </header>
+
+  <section class="card" aria-labelledby="h-status">
+    <div class="card-head"><h2 id="h-status">Data in the database</h2></div>
+    <div class="status" id="status"></div>
+    <div class="latest sub" id="latest"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-get">
+    <div class="card-head"><span class="step">1</span><h2 id="h-get">Get a workbook</h2></div>
+    <div class="row">
+      <a class="btn primary" href="/sample.xlsx" download>Download sample workbook</a>
+      <a class="btn" href="/export.xlsx" download>Download current data</a>
+    </div>
+    <p class="sub" style="margin:10px 0 0">The sample holds the test data: 5 sites, 6 parts and 4 weekly periods in January 2027.
+      Edit it in Excel and upload it below. Rows refer to each other by code (site_code, part_number, period_code, resource_code).</p>
+    <details>
+      <summary>Worksheet format</summary>
+      <div class="spec" id="spec"></div>
+      <p class="sub"><span class="req">*</span> required column. Columns can be in any order; extra sheets and columns are ignored.</p>
+    </details>
+  </section>
+
+  <section class="card" aria-labelledby="h-up">
+    <div class="card-head"><span class="step">2</span><h2 id="h-up">Upload</h2></div>
+    <label class="drop" id="drop" tabindex="0">
+      <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+      <div id="drop-text"><span class="file">Choose an .xlsx file</span> or drop it here</div>
+    </label>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="import" disabled>Validate and import</button>
+      <span class="sub">Replaces all input data and clears earlier runs. Nothing changes if the workbook has errors.</span>
+    </div>
+    <div id="import-result"></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-run">
+    <div class="card-head"><span class="step">3</span><h2 id="h-run">Run routing</h2></div>
+    <div class="row">
+      <input type="text" id="run-name" placeholder="Run name (optional)" aria-label="Run name">
+      <button class="btn primary" id="run">Run routing</button>
+    </div>
+    <div id="run-result"></div>
+  </section>
+</div>
+
+<script>
+const SPEC = /*__SPEC__*/null;
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n).toLocaleString(undefined, {maximumFractionDigits: 2});
+
+// worksheet format
+$("spec").innerHTML = SPEC.sheets.map(s => `
+  <div class="sheet"><h3>${esc(s.name)}</h3><p>${esc(s.purpose)}</p><ul>
+  ${s.columns.map(c => `<li><code>${esc(c.name)}</code>${c.required ? '<span class="req">*</span>' : ""}
+     ${c.help ? `<span class="sub">— ${esc(c.help)}</span>` : ""}</li>`).join("")}</ul></div>`).join("");
+
+// status
+function showStatus(st) {
+  $("status").innerHTML = SPEC.sheets.map(s =>
+    `<div class="tile"><div class="label" title="${esc(s.name)}">${esc(s.name)}</div>
+     <div class="value">${fmt(st.counts[s.name] ?? 0)}</div></div>`).join("");
+  const r = st.latest_run;
+  $("latest").innerHTML = r
+    ? `Latest run: #${r.run_id} ${esc(r.run_name || "")} · finished ${esc(r.finished_at)} · <a href="/dashboard?run=${r.run_id}" target="_blank">dashboard ↗</a>`
+    : "No routing runs on the current data yet.";
+  $("dash-link-top").hidden = !r;
+}
+fetch("/api/status").then(r => r.json()).then(showStatus);
+
+// file selection
+let file = null;
+function pick(f) {
+  if (!f) return;
+  file = f;
+  $("drop-text").innerHTML = `<span class="file">${esc(f.name)}</span> · ${fmt(f.size / 1024)} KB · <span class="sub">click to change</span>`;
+  $("import").disabled = false;
+  $("import-result").innerHTML = "";
+}
+$("file").addEventListener("change", e => pick(e.target.files[0]));
+$("drop").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+for (const ev of ["dragenter", "dragover"]) $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); });
+for (const ev of ["dragleave", "drop"]) $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); });
+$("drop").addEventListener("drop", e => pick(e.dataTransfer.files[0]));
+
+function issuesTable(list) {
+  return `<table><thead><tr><th>Sheet</th><th>Row</th><th>Column</th><th>Problem</th></tr></thead><tbody>
+    ${list.map(i => `<tr><td>${esc(i.sheet ?? "")}</td><td class="num">${esc(i.row ?? "")}</td>
+      <td>${esc(i.column ?? "")}</td><td>${esc(i.message)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+$("import").addEventListener("click", async () => {
+  if (!file) return;
+  $("import").disabled = true;
+  $("import-result").innerHTML = `<div class="msg">Importing ${esc(file.name)}…</div>`;
+  let res;
+  try {
+    const r = await fetch("/api/import", {method: "POST", body: file,
+      headers: {"Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}});
+    res = await r.json();
+  } catch (e) {
+    res = {ok: false, errors: [{message: "upload failed: " + e}], warnings: []};
+  }
+  $("import").disabled = false;
+  let html = "";
+  if (res.ok) {
+    const parts = Object.entries(res.counts).map(([t, n]) => `${fmt(n)} ${esc(t)}`).join(" · ");
+    html += `<div class="msg ok"><b>Imported ${esc(file.name)}.</b> ${parts}</div>`;
+    $("run-result").innerHTML = "";
+  } else {
+    const n = res.errors.length;
+    html += `<div class="msg err"><b>Not imported: ${n} problem${n === 1 ? "" : "s"} found.</b> The database was not changed. Fix these in the workbook and upload it again.${issuesTable(res.errors)}</div>`;
+  }
+  if (res.warnings && res.warnings.length)
+    html += `<div class="msg warn"><b>${res.warnings.length} warning${res.warnings.length === 1 ? "" : "s"}</b>${issuesTable(res.warnings)}</div>`;
+  $("import-result").innerHTML = html;
+  if (res.status) showStatus(res.status);
+});
+
+$("run").addEventListener("click", async () => {
+  $("run").disabled = true;
+  $("run-result").innerHTML = `<div class="msg">Running…</div>`;
+  const r = await fetch("/api/run", {method: "POST", headers: {"Content-Type": "application/json"},
+                                     body: JSON.stringify({name: $("run-name").value})});
+  const res = await r.json();
+  $("run").disabled = false;
+  if (!res.ok) { $("run-result").innerHTML = `<div class="msg err">${esc(res.error)}</div>`; return; }
+  const t = res.totals;
+  $("run-result").innerHTML = `
+    <div class="kpis">
+      <div class="tile"><div class="label">Demand</div><div class="value">${fmt(t.demand)}</div></div>
+      <div class="tile"><div class="label">Normal</div><div class="value">${fmt(t.normal)}</div></div>
+      <div class="tile"><div class="label">Overload</div><div class="value ${t.overload > 0 ? "over" : ""}">${fmt(t.overload)}</div></div>
+      <div class="tile"><div class="label">Unrouted</div><div class="value ${t.unrouted > 0 ? "over" : ""}">${fmt(t.unrouted)}</div></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <a class="btn primary" href="/dashboard?run=${res.run_id}" target="_blank">Open dashboard for run #${res.run_id} ↗</a>
+    </div>`;
+  fetch("/api/status").then(r => r.json()).then(showStatus);
+});
+</script>
+</body>
+</html>

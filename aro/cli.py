@@ -3,26 +3,22 @@
     python3 -m aro run [--name NAME] [--verbose] [--db PATH]
     python3 -m aro report [--run RUN_ID] [--db PATH]     (default: latest run)
     python3 -m aro dashboard [--run RUN_ID] [--out FILE] [--open]
+    python3 -m aro serve [--host HOST] [--port PORT] [--open]   (web app: Excel upload, runs, dashboard)
 """
 from __future__ import annotations
 
 import argparse
 import webbrowser
 import sqlite3
-from datetime import datetime, timezone
 from pathlib import Path
 
 from . import repository as repo
 from .dashboard import write_dashboard
-from .allocator import PriorityAllocator
 
 
 def run(db: Path, name: str | None, verbose: bool) -> int:
-    started = datetime.now(timezone.utc)
     with repo.connect(db) as conn:
-        allocator = PriorityAllocator(repo.load_ledger(conn), repo.load_period_codes(conn))
-        result = allocator.run(repo.load_demands(conn), repo.load_routing(conn))
-        run_id = repo.save_run(conn, result, name=name, started_at=started)
+        run_id, result = repo.run_routing(conn, name)
         if verbose:
             print("Decision log")
             print("\n".join(result.log))
@@ -111,10 +107,17 @@ def main(argv: list[str] | None = None) -> None:
     p_dash.add_argument("--run", type=int, help="run id (default: latest)")
     p_dash.add_argument("--out", type=Path, default=repo.DEFAULT_DB.parent / "dashboard.html")
     p_dash.add_argument("--open", action="store_true", help="open it in the browser")
+    p_srv = sub.add_parser("serve", help="web app: load data from Excel, run routing, view the dashboard")
+    p_srv.add_argument("--host", default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8000)
+    p_srv.add_argument("--open", action="store_true", help="open it in the browser")
     args = ap.parse_args(argv)
 
     if args.cmd == "run":
         run(args.db, args.name, args.verbose)
+    elif args.cmd == "serve":
+        from .web import serve
+        serve(args.db, args.host, args.port, open_browser=args.open)
     elif args.cmd == "report":
         with repo.connect(args.db) as conn:
             report(conn, args.run)
