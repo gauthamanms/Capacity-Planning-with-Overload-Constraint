@@ -88,6 +88,21 @@ class WorkbookTest(unittest.TestCase):
                          {("site", None, "worksheet 'site' is missing"),
                           ("demand", 3, "'lots' is not a number")})
 
+    def test_zero_quantity_demand_is_dropped_without_error(self):
+        # demand rows 3 and 6 (SO-10002, SO-10005) get quantity 0; row 6 also has an unknown part
+        res = import_workbook(self.conn, edited_sample(demand={(2, 3): 0, (5, 3): "0", (5, 1): "SKU-999"}))
+        self.assertTrue(res.ok, res.errors)
+        self.assertEqual(res.counts["demand"], 17)
+        refs = {r[0] for r in self.conn.execute("SELECT demand_ref FROM demand")}
+        self.assertFalse(refs & {"SO-10002", "SO-10005"})
+        self.assertEqual([(w.sheet, w.column) for w in res.warnings], [("demand", "quantity")])
+        self.assertIn("rows 3, 6", res.warnings[0].message)
+
+    def test_negative_or_blank_quantity_is_still_an_error(self):
+        res = import_workbook(self.conn, edited_sample(demand={(2, 3): -5, (3, 3): None}))
+        self.assertEqual({(e.row, e.message) for e in res.errors},
+                         {(3, "-5 must be greater than 0"), (4, "is required")})
+
     def test_not_an_xlsx(self):
         res = import_workbook(self.conn, b"a,b,c\n1,2,3\n")
         self.assertFalse(res.ok)

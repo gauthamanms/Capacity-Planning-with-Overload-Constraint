@@ -91,7 +91,7 @@ SHEETS: tuple[SheetSpec, ...] = (
         Column("demand_ref", "code", required=False, help="Order or forecast id; unique if given"),
         Column("part_number", "code", help="part sheet"),
         Column("period_code", "code", help="time_period sheet"),
-        Column("quantity", "num", check="gt0"),
+        Column("quantity", "num", check="gt0", help="Rows with quantity 0 are left out on import"),
         Column("priority", "int", required=False, default=100, help="Lower = allocated first (default 100)"),
         Column("customer", "text", required=False, help="Informational"),
     ), """SELECT d.demand_ref, p.part_number, tp.period_code, d.quantity, d.priority, d.customer
@@ -186,6 +186,20 @@ def _norm(h) -> str:
 
 def _is_blank(v) -> bool:
     return v is None or (isinstance(v, str) and not v.strip())
+
+
+def _cell_at(vals: list, i: int | None):
+    return vals[i] if i is not None and i < len(vals) else None
+
+
+def _is_zero(v) -> bool:
+    """A cell holding the number 0 (or text such as '0' or '0.00')."""
+    if isinstance(v, bool) or _is_blank(v):
+        return False
+    try:
+        return float(str(v).replace(",", "").strip()) == 0
+    except ValueError:
+        return False
 
 
 def _convert(col: Column, v, wb: Workbook):
@@ -283,11 +297,15 @@ def parse_workbook(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list
             continue
 
         out = []
+        skipped: list[int] = []
         for row_no, vals in rows[1:]:
+            if spec.name == "demand" and _is_zero(_cell_at(vals, positions.get("quantity"))):
+                skipped.append(row_no)     # zero-quantity demand is dropped, not an error
+                continue
             rec, bad = {}, False
             for c in spec.columns:
                 i = positions.get(c.name)
-                raw = vals[i] if i is not None and i < len(vals) else None
+                raw = _cell_at(vals, i)
                 try:
                     rec[c.name] = _convert(c, raw, wb)
                 except _Invalid as e:
@@ -297,6 +315,10 @@ def parse_workbook(data: bytes) -> tuple[dict[str, list[tuple[int, dict]]], list
             if not bad:
                 out.append((row_no, rec))
         parsed[spec.name] = out
+        if skipped:
+            rows_txt = ", ".join(map(str, skipped[:20])) + (" …" if len(skipped) > 20 else "")
+            warnings.append(Issue(spec.name, None, "quantity",
+                                  f"{len(skipped)} row(s) with quantity 0 were left out (rows {rows_txt})"))
     return parsed, errors, warnings
 
 

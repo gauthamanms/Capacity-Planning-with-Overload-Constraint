@@ -73,7 +73,7 @@ Views: `v_resource_load` (load vs capacity per run) and `v_demand_without_routin
 2. **Upload** an `.xlsx` workbook with one worksheet per input table: `site`, `part`, `time_period`, `resource`, `resource_capacity`, `consumption`, `routing`, `demand`. Rows refer to each other by code (`site_code`, `part_number`, `period_code`, `resource_code`), not by database id. The workbook's `README` sheet lists every column.
 3. **Run routing** and open the dashboard for the run.
 
-The import checks the whole workbook first: types, required columns, unknown codes, duplicate keys, one overload site per part and period, resources belonging to the site they are consumed at. If there is any problem, nothing is written and each problem is listed with its sheet, row and column. A valid import replaces all input data and clears earlier runs. Ids are given in row order, so the order of the `demand` sheet breaks ties between demand of equal priority and period.
+The import checks the whole workbook first: types, required columns, unknown codes, duplicate keys, one overload site per part and period, resources belonging to the site they are consumed at. If there is any problem, nothing is written and each problem is listed with its sheet, row and column. Demand rows with quantity 0 are left out (listed as a warning, not an error). A valid import replaces all input data and clears earlier runs. Ids are given in row order, so the order of the `demand` sheet breaks ties between demand of equal priority and period.
 
 ## Getting started
 
